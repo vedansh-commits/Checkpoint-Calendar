@@ -1,0 +1,13 @@
+{
+  "name": "checkpoint-calendar",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Team checkpoint calendar backed by a Google Sheet, ready for Vercel.",
+  "scripts": {
+    "dev": "node dev/server.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
