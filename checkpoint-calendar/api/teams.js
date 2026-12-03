@@ -41,6 +41,7 @@ export default route({
       if (lead) want.add(lead.id);
       for (const u of users) if (u.role !== 'admin') setTeam(u, want.has(u.id));
     }
+    // Always make sure the coordinator can see the team.
     if (lead) setTeam(lead, true);
     for (const u of changed.values()) ops.push({ op: 'update', tab: USERS, id: u.id, row: userRow(u) });
     await sheet('batch', { ops });
