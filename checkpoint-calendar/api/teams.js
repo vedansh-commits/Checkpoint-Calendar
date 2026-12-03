@@ -28,8 +28,21 @@ export default route({
       if (b.stages !== undefined) { const s = cleanStages(b.stages); if (s.length) team.stages = s; }
       ops.push({ op: 'update', tab: TEAMS, id: team.id, row: teamRow(team) });
     } else fail(400, 'Unknown action');
-    // Make sure the coordinator's profile lists the team so they can see it.
-    if (lead && !lead.teams.includes(team.id)) { lead.teams.push(team.id); ops.push({ op: 'update', tab: USERS, id: lead.id, row: userRow(lead) }); }
+    // Team membership: everyone whose profile lists this team sees its tasks.
+    // When the caller sends a members list, sync it; the coordinator is always a member.
+    const changed = new Map();
+    const setTeam = (u, on) => {
+      const has = u.teams.includes(team.id);
+      if (on && !has) { u.teams.push(team.id); changed.set(u.id, u); }
+      else if (!on && has) { u.teams = u.teams.filter(id => id !== team.id); changed.set(u.id, u); }
+    };
+    if (b.members !== undefined) {
+      const want = new Set((Array.isArray(b.members) ? b.members : []).filter(id => users.some(u => u.id === id)));
+      if (lead) want.add(lead.id);
+      for (const u of users) if (u.role !== 'admin') setTeam(u, want.has(u.id));
+    }
+    if (lead) setTeam(lead, true);
+    for (const u of changed.values()) ops.push({ op: 'update', tab: USERS, id: u.id, row: userRow(u) });
     await sheet('batch', { ops });
     return { team };
   }

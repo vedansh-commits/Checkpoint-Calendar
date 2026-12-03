@@ -11,8 +11,9 @@ export default route({
     if (b.action === 'create') {
       if (!isDate(b.date)) fail(400, 'Pick a deadline date.');
       const { me, teams } = await load(req);
-      requireAdmin(me);
       const team = teams.find(t => t.id === b.team) || fail(400, 'Pick a team.');
+      // An admin can add to any team; a coordinator only to the team they lead.
+      if (me.role !== 'admin' && team.lead !== me.id) fail(403, 'Only an admin or this team\'s coordinator can add checkpoints.');
       const it = { id: newId('k'), team: team.id, project: cleanText(b.project, 120), stage: cleanText(b.stage, 80), date: b.date, status: 'todo',
         checklist: cleanList(b.checklist), completed: '', notes: cleanText(b.notes, 2000), updatedBy: me.name, updatedAt: today(),
         log: [{ when: today(), who: me.name, what: `assigned this to ${team.leadName || 'the team'}` }] };

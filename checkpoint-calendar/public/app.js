@@ -71,6 +71,10 @@ const state={y:0,m:0,view:'month',off:new Set(),status:'all'};
 let data={me:null,teams:[],users:[],items:[],sheetUrl:''};
 let lastSync=0, loading=false;
 const isAdmin=()=>data.me&&data.me.role==='admin';
+const iLead=t=>!!(data.me&&t&&t.lead===data.me.id);
+const leadsAny=()=>data.teams.some(iLead);
+const canAdd=()=>isAdmin()||leadsAny();
+const addableTeams=()=>isAdmin()?data.teams:data.teams.filter(iLead);
 const team=id=>data.teams.find(t=>t.id===id)||{id:'',name:'Team',lead:'',leadName:'',color:'c6',stages:[]};
 const leadName=t=>{const u=data.users.find(x=>x.id===t.lead);return u?u.name:(t.leadName||'Unassigned')};
 const isLate=it=>it.status!=='done'&&it.date<TODAY;
@@ -181,7 +185,7 @@ function renderChrome(){
   $('#meAvatar').textContent=initials(data.me.name);
   $('#meName').textContent=data.me.name;
   $('#meRole').textContent=isAdmin()?'Admin':'Member';
-  $('#addBtn').hidden=!isAdmin()||state.view==='people';
+  $('#addBtn').hidden=!canAdd()||state.view==='people';
   $('#newTeamBtn').hidden=!isAdmin();
   const sl=$('#sheetLink'); sl.hidden=!(isAdmin()&&data.sheetUrl); if(data.sheetUrl) sl.href=data.sheetUrl;
   document.querySelectorAll('.nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.view===state.view?'page':'false'));
@@ -408,7 +412,7 @@ function openDay(s){
   showDrawer(`<div class="dr-h">${CLOSE}<div class="crumb">${s===TODAY?'Today':DOWL[d.getDay()]}</div>
    <h2>${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}</h2><p>${list.length?`${list.length} checkpoint${list.length>1?'s':''} due`:'Nothing due on this day'}</p></div>
    <div class="dr-b">${list.length?`<div class="daylist">${itemRows(list)}</div>`:''}
-   ${isAdmin()&&data.teams.length?`<div><button class="btn primary" data-add="${s}">Add a checkpoint on ${fmtShort(s)}</button></div>`:''}</div>`);
+   ${canAdd()&&addableTeams().length?`<div><button class="btn primary" data-add="${s}">Add a checkpoint on ${fmtShort(s)}</button></div>`:''}</div>`);
 }
 function openLateList(){
   openId=null;
@@ -528,11 +532,13 @@ const ACT=label=>`<div class="mact"><button type="button" class="btn" data-mclos
 const randomPassword=()=>{const w='abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';const a=new Uint32Array(12);crypto.getRandomValues(a);return Array.from(a,n=>w[n%w.length]).join('').replace(/(.{4})(?!$)/g,'$1-')};
 
 function openAddModal(dateStr){
-  if(!data.teams.length){ openTeamModal(); return; }
+  if(isAdmin()&&!data.teams.length){ openTeamModal(); return; }
+  const mine=addableTeams();
+  if(!mine.length){ toast('You can only add checkpoints to a team you coordinate.'); return; }
   const def=dateStr||(monthKey()===TODAY.slice(0,7)?TODAY:monthKey()+'-01');
   openModal('New checkpoint','It goes on the calendar, into the team\'s tab in the sheet, and to the team\'s coordinator.',`
   <form id="addForm">
-   <label class="f" for="aTeam">Team<select class="inp" id="aTeam">${data.teams.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select><span class="hint" id="aLead"></span></label>
+   <label class="f" for="aTeam">Team<select class="inp" id="aTeam">${mine.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select><span class="hint" id="aLead"></span></label>
    <label class="f" for="aProj">Project<input class="inp" id="aProj" list="projList" placeholder="e.g. Customer story: Bloom Bakery" required maxlength="120"><datalist id="projList"></datalist></label>
    <div class="two"><label class="f" for="aStage">Checkpoint<input class="inp" id="aStage" list="stageList" required placeholder="e.g. Editing" maxlength="80"><datalist id="stageList"></datalist></label>
    <label class="f" for="aDate">Deadline<input class="inp" type="date" id="aDate" value="${def}" required></label></div>
@@ -565,11 +571,14 @@ function openTeamModal(id){
   const t=id?team(id):null;
   const free=t?t.color:(COLORS.find(c=>!data.teams.some(x=>x.color===c))||'c6');
   const people=data.users.filter(u=>u.active);
+  const memberPeople=data.users.filter(u=>u.active&&u.role==='member');
+  const isMember=u=>t&&u.teams.includes(t.id)&&t.lead!==u.id;
   openModal(t?'Edit team':'New team',t?'Change who coordinates it, its usual checkpoints or its colour.':`This also creates the team's ${MONTHS[state.m]} ${state.y} tab in the Google Sheet.`,`
   <form id="teamForm">
    <label class="f" for="tName">Team name<input class="inp" id="tName" required maxlength="60" placeholder="e.g. Paid Ads" ${t?`value="${esc(t.name)}" disabled`:''}>${t?'<span class="hint">Team names stay fixed because each month\'s tab in the sheet is named after the team.</span>':''}</label>
    <label class="f" for="tLead">Task coordinator<select class="inp" id="tLead"><option value="">Choose later</option>${people.map(u=>`<option value="${u.id}" ${t&&t.lead===u.id?'selected':''}>${esc(u.name)}</option>`).join('')}</select>
     <span class="hint">Pick from the profiles you've added. <button type="button" class="link" data-newperson>Add a person</button></span></label>
+   <fieldset><legend>Team members</legend><div class="checkgrid">${memberPeople.length?memberPeople.map(u=>`<label><input type="checkbox" name="tMembers" value="${u.id}" ${isMember(u)?'checked':''}>${esc(u.name)}</label>`).join(''):'<span class="hint">No member profiles yet. Add people first.</span>'}</div><span class="hint">They see the team's checkpoints but can't add new ones. The coordinator is added automatically.</span></fieldset>
    <label class="f" for="tStages">Usual checkpoints<input class="inp" id="tStages" placeholder="Brief, Creatives, Launch, Report" value="${t?esc(t.stages.join(', ')):''}"><span class="hint">Separate with commas. These are added when you set up a new month.</span></label>
    <fieldset><legend>Colour</legend><div class="swatches">${COLORS.map(c=>`<label><input type="radio" name="tColor" value="${c}" ${c===free?'checked':''} aria-label="Colour ${c.slice(1)}"><span style="--tc:var(--${c})"></span></label>`).join('')}</div></fieldset>
    <p class="err"></p>${ACT(t?'Save team':'Add team')}
@@ -577,8 +586,9 @@ function openTeamModal(id){
   modal.querySelector('[data-newperson]').onclick=()=>openPersonModal();
   const form=$('#teamForm');
   form.onsubmit=e=>{e.preventDefault();submitting(form,async()=>{
+    const members=[...modal.querySelectorAll('input[name=tMembers]:checked')].map(i=>i.value);
     const body={action:t?'update':'create',id:t?t.id:undefined,name:$('#tName').value,lead:$('#tLead').value,stages:$('#tStages').value,
-      color:(modal.querySelector('input[name=tColor]:checked')||{}).value,month:monthKey()};
+      members,color:(modal.querySelector('input[name=tColor]:checked')||{}).value,month:monthKey()};
     const d=await write('/api/teams',body);
     closeModal(); await loadMonth(); renderAll(); animateViewIn();
     toast(t?`${d.team.name} saved`:`${d.team.name} added, with its own tab in the sheet`);
